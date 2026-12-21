@@ -1,0 +1,245 @@
+name: Reusable Node / Extension Release
+
+# Tagged release workflow for Node.js apps and browser extensions
+# (e.g. basic-auth-autofill, NuPage, familiar-history).
+#
+# Verifies `vX.Y.Z` tag matches package.json -> builds & packages ->
+# generates SPDX + CycloneDX SBOMs via Syft -> writes uniform `SHA256SUMS` ->
+# creates Sigstore attestations automatically when the repository is public ->
+# publishes GitHub Release.
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: "Node.js major version"
+        type: string
+        default: "22"
+      check-command:
+        description: "Command for typecheck/lint/tests"
+        type: string
+        default: "npm run typecheck && npm test"
+      package-command:
+        description: "Command that builds and packages release archives"
+        type: string
+        default: "npm run package"
+      artifact-dir:
+        description: "Directory containing packaged archives"
+        type: string
+        default: "dist"
+      artifact-globs:
+        description: "Space-separated filename globs inside artifact-dir to include"
+        type: string
+        default: "*.zip *.xpi"
+      audit-level:
+        description: "npm audit level (low, moderate, high, critical, or none)"
+        type: string
+        default: "high"
+      forbidden-api-regex:
+        description: "Optional ERE pattern that must not match built JS files"
+        type: string
+        default: ""
+      forbidden-api-paths:
+        description: "Space-separated paths inside workspace to scan for forbidden-api-regex"
+        type: string
+        default: "dist"
+      verify-tag-matches-package:
+        description: "Fail release if git tag vX.Y.Z != package.json version"
+        type: boolean
+        default: true
+      generate-sbom:
+        description: "Generate SPDX and CycloneDX SBOMs on release"
+        type: boolean
+        default: true
+      release-title-prefix:
+        description: "Optional prefix for release title (defaults to repo name)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: Verify tag and version metadata
+        id: meta
+        shell: bash
+        env:
+          VERIFY_TAG: ${{ inputs.verify-tag-matches-package }}
+        run: |
+          if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
+            echo "::error::Release workflow must run on a v* tag (got ${GITHUB_REF})."
+            exit 1
+          fi
+
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${VERIFY_TAG}" = "true" ] && [ "${TAG}" != "v${PKG_VERSION}" ]; then
+            echo "::error::Tag ${TAG} does not match package.json version v${PKG_VERSION}."
+            exit 1
+          fi
+
+          echo "version=${PKG_VERSION}" >> "${GITHUB_OUTPUT}"
+          if [[ "${TAG}" == *-* ]]; then
+            echo "prerelease=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "prerelease=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit production dependencies
+        if: inputs.audit-level != 'none'
+        shell: bash
+        run: npm audit --omit=dev --audit-level="${{ inputs.audit-level }}"
+
+      - name: Run checks & tests
+        shell: bash
+        run: ${{ inputs.check-command }}
+
+      - name: Build & package
+        shell: bash
+        run: ${{ inputs.package-command }}
+
+      - name: Check built bundles for forbidden APIs
+        if: inputs.forbidden-api-regex != ''
+        shell: bash
+        env:
+          PATTERN: ${{ inputs.forbidden-api-regex }}
+          SCAN_PATHS: ${{ inputs.forbidden-api-paths }}
+        run: |
+          # shellcheck disable=SC2086
+          if grep -rnE "${PATTERN}" ${SCAN_PATHS} --include='*.js'; then
+            echo "::error::Forbidden API pattern matched in built bundle."
+            exit 1
+          fi
+
+      - name: Stage release archives
+        id: stage
+        shell: bash
+        env:
+          ARTIFACT_DIR: ${{ inputs.artifact-dir }}
+          ARTIFACT_GLOBS: ${{ inputs.artifact-globs }}
+        run: |
+          ARCHIVE_DIR="${RUNNER_TEMP}/release-archives"
+          STAGE_DIR="${RUNNER_TEMP}/release-stage"
+          rm -rf "${ARCHIVE_DIR}" "${STAGE_DIR}"
+          mkdir -p "${ARCHIVE_DIR}" "${STAGE_DIR}"
+
+          shopt -s nullglob
+          copied=0
+          for pattern in ${ARTIFACT_GLOBS}; do
+            for f in "${ARTIFACT_DIR}"/${pattern}; do
+              if [ -f "${f}" ]; then
+                cp "${f}" "${ARCHIVE_DIR}/"
+                cp "${f}" "${STAGE_DIR}/"
+                copied=$((copied + 1))
+              fi
+            done
+          done
+
+          if [ "${copied}" -eq 0 ]; then
+            echo "::error::No files matched '${ARTIFACT_GLOBS}' inside '${ARTIFACT_DIR}'."
+            exit 1
+          fi
+
+          echo "archive_dir=${ARCHIVE_DIR}" >> "${GITHUB_OUTPUT}"
+          echo "stage_dir=${STAGE_DIR}" >> "${GITHUB_OUTPUT}"
+
+      - name: Generate SPDX SBOM
+        if: inputs.generate-sbom
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: ${{ steps.stage.outputs.stage_dir }}/${{ github.event.repository.name }}-${{ steps.meta.outputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate CycloneDX SBOM
+        if: inputs.generate-sbom
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: ${{ steps.stage.outputs.stage_dir }}/${{ github.event.repository.name }}-${{ steps.meta.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        env:
+          STAGE_DIR: ${{ steps.stage.outputs.stage_dir }}
+        run: |
+          (
+            cd "${STAGE_DIR}"
+            rm -f SHA256SUMS SHA256SUMS.txt
+            LC_ALL=C sha256sum -- * > SHA256SUMS
+            cat SHA256SUMS
+          )
+
+      - name: Attest build provenance (public repos only)
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.stage.outputs.archive_dir }}/*
+
+      - name: Attest SBOM (public repos only)
+        if: inputs.generate-sbom && github.event.repository.visibility == 'public'
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.stage.outputs.archive_dir }}/*
+          sbom-path: ${{ steps.stage.outputs.stage_dir }}/${{ github.event.repository.name }}-${{ steps.meta.outputs.version }}.spdx.json
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STAGE_DIR: ${{ steps.stage.outputs.stage_dir }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          TITLE_PREFIX: ${{ inputs.release-title-prefix || github.event.repository.name }}
+        run: |
+          NOTES_FILE="$(mktemp)"
+          {
+            echo "### Build Metadata"
+            echo ""
+            echo "- **Version:** \`${VERSION}\`"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo ""
+            echo "### SHA-256 Checksums"
+            echo ""
+            echo '```'
+            cat "${STAGE_DIR}/SHA256SUMS"
+            echo '```'
+          } > "${NOTES_FILE}"
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${STAGE_DIR}"/* --clobber
+          else
+            flags=(--verify-tag --generate-notes --notes-file "${NOTES_FILE}")
+            if [ "${PRERELEASE}" = "true" ]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "${TAG}" "${STAGE_DIR}"/* \
+              --title "${TITLE_PREFIX} ${TAG}" \
+              "${flags[@]}"
+          fi

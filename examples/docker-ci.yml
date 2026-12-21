@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-ci:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-docker-ci.yml@main
+    with:
+      dockerfile: "Dockerfile"
+      context: "."
+      # Optional pre-build tests, e.g. "node --test"
+      test-command: ""
+      scan-severity: "HIGH,CRITICAL"
+      fail-on-vuln: true
+
+  security:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-security.yml@main
+    with:
+      codeql-languages: '["javascript-typescript"]'

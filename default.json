@@ -1,0 +1,104 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared Renovate preset for mathiaspl20 repositories (private-quota friendly, SHA-pinned Actions, weekly grouped PRs).",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommits",
+    ":dependencyDashboard"
+  ],
+  "timezone": "Europe/Berlin",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "prConcurrentLimit": 4,
+  "prHourlyLimit": 4,
+  "labels": [
+    "dependencies"
+  ],
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "security",
+      "dependencies"
+    ],
+    "schedule": [
+      "at any time"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Group all GitHub Actions updates into one weekly PR (maintains full SHA pins + version comments)",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github-actions",
+      "commitMessagePrefix": "chore(ci):",
+      "pinDigests": true
+    },
+    {
+      "description": "Group non-major npm updates into one weekly PR to save private Actions minutes",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "npm non-major dependencies",
+      "commitMessagePrefix": "chore(deps):"
+    },
+    {
+      "description": "Group non-major Python, Go, Cargo, and Gradle updates per ecosystem",
+      "matchManagers": [
+        "pep621",
+        "pip_requirements",
+        "gomod",
+        "cargo",
+        "gradle"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "{{manager}} non-major dependencies",
+      "commitMessagePrefix": "chore(deps):"
+    },
+    {
+      "description": "Group Docker base image minor/patch/digest updates",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "docker base images",
+      "commitMessagePrefix": "chore(docker):"
+    },
+    {
+      "description": "Hold Node major updates for manual review so Dockerfile node:XX-alpine and @types/node move together",
+      "matchPackageNames": [
+        "node",
+        "@types/node"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "node major runtime upgrade"
+    },
+    {
+      "description": "Wait 3 days before opening non-security PRs for brand-new npm releases (supply-chain cooldown)",
+      "matchDatasources": [
+        "npm"
+      ],
+      "minimumReleaseAge": "3 days"
+    }
+  ]
+}

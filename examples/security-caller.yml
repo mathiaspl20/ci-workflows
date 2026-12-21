@@ -1,0 +1,27 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    # Pin to a tag or full commit SHA once ci-workflows is tagged (e.g. @v1)
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-security.yml@main
+    with:
+      # Supported CodeQL values: "javascript-typescript", "python", "go", "java-kotlin"
+      # Automatically skipped while the repo is private; activates when flipped public.
+      codeql-languages: '["javascript-typescript"]'
+      trivy-severity: "HIGH,CRITICAL"
+      fail-on-vuln: true

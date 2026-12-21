@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-node-ext-release.yml@main
+    with:
+      node-version: "22"
+      check-command: "npm run check"
+      package-command: "npm run package"
+      artifact-dir: "dist"
+      artifact-globs: "*.zip *.xpi"
+      audit-level: "high"
+      verify-tag-matches-package: true
+      generate-sbom: true

@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+  packages: write
+  security-events: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-image:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-docker-release.yml@main
+    with:
+      dockerfile: "Dockerfile"
+      context: "."
+      platforms: "linux/amd64,linux/arm64"
+      create-release: true
+      scan-severity: "HIGH,CRITICAL"
+      fail-on-vuln: true
+      # For multi-image repos (e.g. ToyTradingBot), add a second job calling the
+      # same reusable workflow with `image-suffix: "backup"` and
+      # `dockerfile: "docker/backup.Dockerfile"`.

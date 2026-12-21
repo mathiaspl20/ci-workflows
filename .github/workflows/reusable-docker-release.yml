@@ -1,0 +1,292 @@
+name: Reusable Docker GHCR Release
+
+# Multi-arch container release pipeline for GHCR images (e.g. janus-anonymizer,
+# e621-downloader, ToyTradingBot, cert-toolkit, NuPage, OrgEngine).
+#
+# - Builds multi-arch (`linux/amd64,linux/arm64`) with BuildKit SBOM + SLSA
+#   provenance attestations (`sbom: true`, `provenance: mode=max`).
+# - Pushes SemVer (`X.Y.Z`, `X.Y`, `X` for >=1.0.0) + `sha-<short>` tags to GHCR.
+# - Scans the pushed image digest with Trivy (job summary + SARIF on public repos).
+# - Exports SPDX + CycloneDX SBOMs via Syft, writes `SHA256SUMS`, and publishes
+#   a GitHub Release containing the immutable image digest.
+
+on:
+  workflow_call:
+    inputs:
+      image-suffix:
+        description: "Optional image path suffix under ghcr.io/<repo> (e.g. 'backend' or 'backup')"
+        type: string
+        default: ""
+      dockerfile:
+        description: "Path to Dockerfile"
+        type: string
+        default: "Dockerfile"
+      context:
+        description: "Docker build context directory"
+        type: string
+        default: "."
+      target:
+        description: "Optional multi-stage Dockerfile target"
+        type: string
+        default: ""
+      build-args:
+        description: "Optional newline-separated KEY=VALUE build arguments"
+        type: string
+        default: ""
+      platforms:
+        description: "Target platforms"
+        type: string
+        default: "linux/amd64,linux/arm64"
+      test-command:
+        description: "Optional pre-build test command"
+        type: string
+        default: ""
+      scan-severity:
+        description: "Trivy image severities that fail the job"
+        type: string
+        default: "HIGH,CRITICAL"
+      fail-on-vuln:
+        description: "Fail release job if Trivy finds matching image vulnerabilities"
+        type: boolean
+        default: true
+      ignore-unfixed:
+        description: "Ignore unfixed OS/library CVEs during Trivy image scan"
+        type: boolean
+        default: true
+      create-release:
+        description: "Create/update GitHub Release with SBOMs, SHA256SUMS, and image digest (requires tag push)"
+        type: boolean
+        default: true
+      release-title-prefix:
+        description: "Optional prefix for release title (defaults to repo name)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  packages: write
+  security-events: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release-image:
+    name: Build, Scan & Publish Image${{ inputs.image-suffix != '' && format(' ({0})', inputs.image-suffix) || '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run pre-build tests
+        if: inputs.test-command != ''
+        shell: bash
+        run: ${{ inputs.test-command }}
+
+      - name: Resolve image name and version
+        id: info
+        shell: bash
+        env:
+          REPO_LOWER: ${{ github.repository }}
+          SUFFIX: ${{ inputs.image-suffix }}
+        run: |
+          base="$(echo "ghcr.io/${REPO_LOWER}" | tr '[:upper:]' '[:lower:]')"
+          if [ -n "${SUFFIX}" ]; then
+            image="${base}/$(echo "${SUFFIX}" | tr '[:upper:]' '[:lower:]')"
+            asset_prefix="${GITHUB_REPOSITORY##*/}-${SUFFIX}"
+          else
+            image="${base}"
+            asset_prefix="${GITHUB_REPOSITORY##*/}"
+          fi
+          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+          echo "asset_prefix=${asset_prefix}" >> "${GITHUB_OUTPUT}"
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            echo "version=${version}" >> "${GITHUB_OUTPUT}"
+            echo "is_tag=true" >> "${GITHUB_OUTPUT}"
+            case "${version}" in
+              *-*) echo "prerelease=true" >> "${GITHUB_OUTPUT}" ;;
+              *)   echo "prerelease=false" >> "${GITHUB_OUTPUT}" ;;
+            esac
+          else
+            echo "version=sha-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
+            echo "is_tag=false" >> "${GITHUB_OUTPUT}"
+            echo "prerelease=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Set up QEMU (arm64 builds)
+        if: contains(inputs.platforms, 'arm64')
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata (tags & OCI labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.info.outputs.image }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref_name, 'v0.') }}
+            type=sha,prefix=sha-,format=short
+            type=raw,value=edge,enable=${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          target: ${{ inputs.target }}
+          platforms: ${{ inputs.platforms }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: ${{ inputs.build-args }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan pushed image with Trivy (table summary)
+        id: trivy-img
+        uses: aquasecurity/trivy-action@v0
+        continue-on-error: true
+        with:
+          image-ref: ${{ steps.info.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: table
+          output: trivy-image.txt
+          severity: ${{ inputs.scan-severity }}
+          ignore-unfixed: ${{ inputs.ignore-unfixed }}
+          exit-code: "1"
+
+      - name: Publish Trivy image scan summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Trivy Container Image Scan (${{ inputs.scan-severity }})"
+            echo ""
+            if [ -s trivy-image.txt ]; then
+              echo '```text'
+              cat trivy-image.txt
+              echo '```'
+            else
+              echo "No findings at severity ${{ inputs.scan-severity }}."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Generate SARIF (public repos only)
+        if: always() && github.event.repository.visibility == 'public'
+        uses: aquasecurity/trivy-action@v0
+        with:
+          image-ref: ${{ steps.info.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: sarif
+          output: trivy-image.sarif
+          severity: ${{ inputs.scan-severity }}
+          ignore-unfixed: ${{ inputs.ignore-unfixed }}
+          exit-code: "0"
+
+      - name: Upload image SARIF to Security tab (public repos only)
+        if: always() && github.event.repository.visibility == 'public'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-image.sarif
+          category: trivy-image-${{ inputs.image-suffix || 'default' }}
+
+      - name: Enforce Trivy image gate
+        if: inputs.fail-on-vuln && steps.trivy-img.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::error::Trivy found image vulnerabilities at severity ${{ inputs.scan-severity }}. See job summary for details."
+          exit 1
+
+      - name: Prepare release staging directory
+        if: inputs.create-release && steps.info.outputs.is_tag == 'true'
+        shell: bash
+        run: |
+          rm -rf "${RUNNER_TEMP}/release-stage"
+          mkdir -p "${RUNNER_TEMP}/release-stage"
+
+      - name: Generate SPDX SBOM from pushed image
+        if: inputs.create-release && steps.info.outputs.is_tag == 'true'
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.info.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: ${{ runner.temp }}/release-stage/${{ steps.info.outputs.asset_prefix }}-${{ steps.info.outputs.version }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate CycloneDX SBOM from pushed image
+        if: inputs.create-release && steps.info.outputs.is_tag == 'true'
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.info.outputs.image }}@${{ steps.build.outputs.digest }}
+          format: cyclonedx-json
+          output-file: ${{ runner.temp }}/release-stage/${{ steps.info.outputs.asset_prefix }}-${{ steps.info.outputs.version }}.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Create SHA256SUMS and publish GitHub Release
+        if: inputs.create-release && steps.info.outputs.is_tag == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STAGE_DIR: ${{ runner.temp }}/release-stage
+          IMAGE: ${{ steps.info.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ steps.info.outputs.version }}
+          PRERELEASE: ${{ steps.info.outputs.prerelease }}
+          TAG: ${{ github.ref_name }}
+          SUFFIX: ${{ inputs.image-suffix }}
+          TITLE_PREFIX: ${{ inputs.release-title-prefix || github.event.repository.name }}
+        run: |
+          SUMS_FILE="SHA256SUMS"
+          if [ -n "${SUFFIX}" ]; then
+            SUMS_FILE="SHA256SUMS-${SUFFIX}"
+          fi
+          (
+            cd "${STAGE_DIR}"
+            LC_ALL=C sha256sum -- * > "${SUMS_FILE}"
+          )
+
+          NOTES_FILE="$(mktemp)"
+          {
+            echo "### Container Image"
+            echo ""
+            echo "- **Tag:** \`${IMAGE}:${VERSION}\`"
+            echo "- **Immutable Digest:** \`${IMAGE}@${DIGEST}\`"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo ""
+            echo "### SHA-256 Checksums (\`${SUMS_FILE}\`)"
+            echo ""
+            echo '```'
+            cat "${STAGE_DIR}/${SUMS_FILE}"
+            echo '```'
+          } > "${NOTES_FILE}"
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${STAGE_DIR}"/* --clobber
+          else
+            flags=(--verify-tag --generate-notes --notes-file "${NOTES_FILE}")
+            if [ "${PRERELEASE}" = "true" ]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "${TAG}" "${STAGE_DIR}"/* \
+              --title "${TITLE_PREFIX} ${TAG}" \
+              "${flags[@]}"
+          fi

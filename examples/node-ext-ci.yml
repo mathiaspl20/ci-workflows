@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-node-ext-ci.yml@main
+    with:
+      node-version: "22"
+      check-command: "npm run check"
+      package-command: "npm run package"
+      artifact-dir: "dist"
+      artifact-globs: "*.zip *.xpi"
+      audit-level: "high"
+      # Optional: uncomment for projects like basic-auth-autofill
+      # forbidden-api-regex: 'fetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|new Function|eval\(|importScripts|innerHTML'
+      # forbidden-api-paths: 'dist/chrome dist/firefox'
+
+  security:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-security.yml@main
+    with:
+      codeql-languages: '["javascript-typescript"]'

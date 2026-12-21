@@ -1,0 +1,155 @@
+name: Reusable Security Baseline
+
+# Universal security pipeline for both private and public repositories.
+#
+# - Private repos (GitHub Free):
+#     Runs Gitleaks + Trivy filesystem scan, posts a Markdown table to the job
+#     summary, and fails on findings. Skips GitHub Advanced Security-only steps
+#     (SARIF upload, CodeQL) so workflows never fail with HTTP 403.
+# - Public repos (GitHub Free):
+#     Automatically enables SARIF upload to the Security tab and CodeQL analysis
+#     (when `codeql-languages` is provided) with zero caller changes.
+
+on:
+  workflow_call:
+    inputs:
+      trivy-severity:
+        description: "Comma-separated Trivy severities that fail the job"
+        type: string
+        default: "HIGH,CRITICAL"
+      fail-on-vuln:
+        description: "Fail the workflow if Trivy finds matching vulnerabilities"
+        type: boolean
+        default: true
+      trivy-ignore-unfixed:
+        description: "Ignore vulnerabilities that have no upstream fix yet"
+        type: boolean
+        default: true
+      codeql-languages:
+        description: "JSON array of CodeQL languages for public repos, e.g. '[\"javascript-typescript\"]' (empty skips CodeQL)"
+        type: string
+        default: ""
+      gitleaks-fetch-depth:
+        description: "Git history depth for Gitleaks (0 = full history)"
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  secrets:
+    name: Secret scan (Gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.gitleaks-fetch-depth }}
+          persist-credentials: false
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  trivy-fs:
+    name: Dependency & misconfig scan (Trivy)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Scan repository (table summary)
+        id: trivy-table
+        uses: aquasecurity/trivy-action@v0
+        continue-on-error: true
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          format: table
+          output: trivy-results.txt
+          severity: ${{ inputs.trivy-severity }}
+          ignore-unfixed: ${{ inputs.trivy-ignore-unfixed }}
+          exit-code: "1"
+
+      - name: Publish Trivy summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Trivy Filesystem Scan (${{ inputs.trivy-severity }})"
+            echo ""
+            if [ -s trivy-results.txt ]; then
+              echo '```text'
+              cat trivy-results.txt
+              echo '```'
+            else
+              echo "No findings at severity ${{ inputs.trivy-severity }}."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Generate SARIF (public repos only)
+        if: always() && github.event.repository.visibility == 'public'
+        uses: aquasecurity/trivy-action@v0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          format: sarif
+          output: trivy-results.sarif
+          severity: ${{ inputs.trivy-severity }}
+          ignore-unfixed: ${{ inputs.trivy-ignore-unfixed }}
+          exit-code: "0"
+
+      - name: Upload SARIF to Security tab (public repos only)
+        if: always() && github.event.repository.visibility == 'public'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-fs
+
+      - name: Enforce Trivy gate
+        if: inputs.fail-on-vuln && steps.trivy-table.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::error::Trivy found vulnerabilities/misconfigurations at severity ${{ inputs.trivy-severity }}. See job summary for details."
+          exit 1
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    if: github.event.repository.visibility == 'public' && inputs.codeql-languages != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(inputs.codeql-languages) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}

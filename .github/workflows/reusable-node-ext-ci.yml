@@ -1,0 +1,138 @@
+name: Reusable Node / Extension CI
+
+# Read-only CI workflow for Node.js apps and browser extensions
+# (e.g. basic-auth-autofill, NuPage, familiar-history).
+#
+# Runs with strict `contents: read` permissions so it is safe on pull requests
+# (including future fork PRs once repositories become public).
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: "Node.js major version"
+        type: string
+        default: "22"
+      check-command:
+        description: "Command for typecheck/lint/tests"
+        type: string
+        default: "npm run typecheck && npm test"
+      package-command:
+        description: "Command that builds and packages release archives"
+        type: string
+        default: "npm run package"
+      artifact-dir:
+        description: "Directory containing packaged archives"
+        type: string
+        default: "dist"
+      artifact-globs:
+        description: "Space-separated filename globs inside artifact-dir to verify"
+        type: string
+        default: "*.zip *.xpi"
+      audit-level:
+        description: "npm audit level (low, moderate, high, critical, or none)"
+        type: string
+        default: "high"
+      forbidden-api-regex:
+        description: "Optional ERE pattern that must not match built JS files"
+        type: string
+        default: ""
+      forbidden-api-paths:
+        description: "Space-separated paths inside workspace to scan for forbidden-api-regex"
+        type: string
+        default: "dist"
+      upload-ci-artifacts:
+        description: "Upload packaged archives on CI runs (kept 3 days to protect 500 MB private quota)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify & Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit production dependencies
+        if: inputs.audit-level != 'none'
+        shell: bash
+        run: npm audit --omit=dev --audit-level="${{ inputs.audit-level }}"
+
+      - name: Run checks & tests
+        shell: bash
+        run: ${{ inputs.check-command }}
+
+      - name: Build & package
+        shell: bash
+        run: ${{ inputs.package-command }}
+
+      - name: Check built bundles for forbidden APIs
+        if: inputs.forbidden-api-regex != ''
+        shell: bash
+        env:
+          PATTERN: ${{ inputs.forbidden-api-regex }}
+          SCAN_PATHS: ${{ inputs.forbidden-api-paths }}
+        run: |
+          # shellcheck disable=SC2086
+          if grep -rnE "${PATTERN}" ${SCAN_PATHS} --include='*.js'; then
+            echo "::error::Forbidden API pattern matched in built bundle."
+            exit 1
+          fi
+
+      - name: Verify expected archives exist
+        id: stage
+        shell: bash
+        env:
+          ARTIFACT_DIR: ${{ inputs.artifact-dir }}
+          ARTIFACT_GLOBS: ${{ inputs.artifact-globs }}
+        run: |
+          STAGE_DIR="${RUNNER_TEMP}/ci-stage"
+          rm -rf "${STAGE_DIR}"
+          mkdir -p "${STAGE_DIR}"
+
+          shopt -s nullglob
+          copied=0
+          for pattern in ${ARTIFACT_GLOBS}; do
+            for f in "${ARTIFACT_DIR}"/${pattern}; do
+              if [ -f "${f}" ]; then
+                cp "${f}" "${STAGE_DIR}/"
+                copied=$((copied + 1))
+              fi
+            done
+          done
+
+          if [ "${copied}" -eq 0 ]; then
+            echo "::error::No files matched '${ARTIFACT_GLOBS}' inside '${ARTIFACT_DIR}'."
+            exit 1
+          fi
+
+          (
+            cd "${STAGE_DIR}"
+            rm -f SHA256SUMS SHA256SUMS.txt
+            LC_ALL=C sha256sum -- * > SHA256SUMS
+            cat SHA256SUMS
+          )
+          echo "stage_dir=${STAGE_DIR}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload CI artifacts
+        if: inputs.upload-ci-artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.repository.name }}-packages
+          path: ${{ steps.stage.outputs.stage_dir }}/*
+          retention-days: 3
