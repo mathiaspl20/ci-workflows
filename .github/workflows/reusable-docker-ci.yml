@@ -1,9 +1,8 @@
 name: Reusable Docker CI Build & Scan
 
 # Read-only container CI workflow (no push to registry).
-# Builds single-arch (`linux/amd64`) locally to save private Actions minutes,
-# scans the image with Trivy, posts findings to the job summary, and uploads
-# SARIF automatically once the repository is public.
+# Builds single-arch (`linux/amd64`) locally, scans the image with Trivy,
+# posts findings to the job summary, and uploads SARIF on public repositories.
 
 on:
   workflow_call:

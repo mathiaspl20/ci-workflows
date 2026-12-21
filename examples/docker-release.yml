@@ -26,6 +26,5 @@ jobs:
       create-release: true
       scan-severity: "HIGH,CRITICAL"
       fail-on-vuln: true
-      # For multi-image repos (e.g. ToyTradingBot), add a second job calling the
-      # same reusable workflow with `image-suffix: "backup"` and
-      # `dockerfile: "docker/backup.Dockerfile"`.
+      # For multi-image repositories, add a second job calling the same reusable
+      # workflow with a distinct `image-suffix` and `dockerfile`.

@@ -1,12 +1,11 @@
 name: Reusable Node / Extension Release
 
-# Tagged release workflow for Node.js apps and browser extensions
-# (e.g. basic-auth-autofill, NuPage, familiar-history).
+# Tagged release workflow for Node.js apps and browser extensions.
 #
-# Verifies `vX.Y.Z` tag matches package.json -> builds & packages ->
-# generates SPDX + CycloneDX SBOMs via Syft -> writes uniform `SHA256SUMS` ->
-# creates Sigstore attestations automatically when the repository is public ->
-# publishes GitHub Release.
+# Validates strict SemVer tag (`vX.Y.Z[-prerelease][+build]`) and matches it
+# against package.json -> builds & packages -> generates SPDX SBOM (optional
+# CycloneDX) via Syft -> writes `SHA256SUMS` -> creates Sigstore attestations
+# on public repositories -> publishes GitHub Release.
 
 on:
   workflow_call:
@@ -87,13 +86,14 @@ jobs:
         env:
           VERIFY_TAG: ${{ inputs.verify-tag-matches-package }}
         run: |
-          if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
-            echo "::error::Release workflow must run on a v* tag (got ${GITHUB_REF})."
+          TAG="${GITHUB_REF_NAME}"
+          SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ "${GITHUB_REF}" != refs/tags/* ]] || ! [[ "${TAG}" =~ ${SEMVER_RE} ]]; then
+            echo "::error::Tag '${TAG}' is not valid SemVer (expected vX.Y.Z[-prerelease][+build])."
             exit 1
           fi
 
           PKG_VERSION="$(node -p "require('./package.json').version")"
-          TAG="${GITHUB_REF_NAME}"
           if [ "${VERIFY_TAG}" = "true" ] && [ "${TAG}" != "v${PKG_VERSION}" ]; then
             echo "::error::Tag ${TAG} does not match package.json version v${PKG_VERSION}."
             exit 1

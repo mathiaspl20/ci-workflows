@@ -25,7 +25,7 @@ jobs:
       artifact-dir: "dist"
       artifact-globs: "*.zip *.xpi"
       audit-level: "high"
-      # Optional: uncomment for projects like basic-auth-autofill
+      # Optional: fail the build if built JS files match a forbidden pattern.
       # forbidden-api-regex: 'fetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|new Function|eval\(|importScripts|innerHTML'
       # forbidden-api-paths: 'dist/chrome dist/firefox'
 

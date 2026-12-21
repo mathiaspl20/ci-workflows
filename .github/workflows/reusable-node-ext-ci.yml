@@ -1,10 +1,7 @@
 name: Reusable Node / Extension CI
 
-# Read-only CI workflow for Node.js apps and browser extensions
-# (e.g. basic-auth-autofill, NuPage, familiar-history).
-#
-# Runs with strict `contents: read` permissions so it is safe on pull requests
-# (including future fork PRs once repositories become public).
+# Read-only CI workflow for Node.js apps and browser extensions.
+# Runs with strict `contents: read` permissions for safe pull-request execution.
 
 on:
   workflow_call:
@@ -42,7 +39,7 @@ on:
         type: string
         default: "dist"
       upload-ci-artifacts:
-        description: "Upload packaged archives on CI runs (kept 3 days to protect 500 MB private quota)"
+        description: "Upload packaged archives on CI runs (retention: 3 days)"
         type: boolean
         default: false
 

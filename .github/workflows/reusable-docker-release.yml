@@ -1,14 +1,14 @@
 name: Reusable Docker GHCR Release
 
-# Multi-arch container release pipeline for GHCR images (e.g. janus-anonymizer,
-# e621-downloader, ToyTradingBot, cert-toolkit, NuPage, OrgEngine).
+# Multi-arch container release pipeline for GitHub Container Registry (GHCR).
 #
+# - Validates strict SemVer tags (`vX.Y.Z[-prerelease][+build]`).
 # - Builds multi-arch (`linux/amd64,linux/arm64`) with BuildKit SBOM + SLSA
 #   provenance attestations (`sbom: true`, `provenance: mode=max`).
 # - Pushes SemVer (`X.Y.Z`, `X.Y`, `X` for >=1.0.0) + `sha-<short>` tags to GHCR.
 # - Scans the pushed image digest with Trivy (job summary + SARIF on public repos).
-# - Exports SPDX + CycloneDX SBOMs via Syft, writes `SHA256SUMS`, and publishes
-#   a GitHub Release containing the immutable image digest.
+# - Exports SPDX SBOM (optional CycloneDX) via Syft, writes `SHA256SUMS`, and
+#   publishes a GitHub Release containing the immutable image digest.
 
 on:
   workflow_call:
@@ -103,8 +103,14 @@ jobs:
             image="${base}"
             asset_prefix="${GITHUB_REPOSITORY##*/}"
           fi
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            version="${GITHUB_REF_NAME#v}"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            SEMVER_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+            if ! [[ "${TAG}" =~ ${SEMVER_RE} ]]; then
+              echo "::error::Tag '${TAG}' is not valid SemVer (expected vX.Y.Z[-prerelease][+build])."
+              exit 1
+            fi
+            version="${TAG#v}"
             case "${version}" in
               *-*) prerelease="true" ;;
               *)   prerelease="false" ;;

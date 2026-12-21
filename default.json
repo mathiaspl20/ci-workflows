@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Shared Renovate preset for mathiaspl20 repositories (private-quota friendly, SHA-pinned Actions, weekly grouped PRs).",
+  "description": "Shared Renovate preset with SHA-pinned GitHub Actions and weekly grouped updates.",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests",
