@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-android-ci.yml@v1.1.0
+    with:
+      java-version: "17"
+      gradle-tasks: "testDebugUnitTest assembleDebug"
+
+  security:
+    uses: mathiaspl20/ci-workflows/.github/workflows/reusable-security.yml@v1.1.0
+    with:
+      codeql-languages: '["java-kotlin"]'
+      trivy-severity: "HIGH,CRITICAL"
+      fail-on-vuln: true

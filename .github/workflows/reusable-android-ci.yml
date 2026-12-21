@@ -1,0 +1,61 @@
+name: Reusable Android / Gradle CI
+
+# Read-only CI workflow for Android Gradle projects.
+# Sets up JDK, caches Gradle dependencies/outputs, and runs unit tests and/or
+# debug builds with strict `contents: read` permissions.
+
+on:
+  workflow_call:
+    inputs:
+      java-version:
+        description: "JDK major version"
+        type: string
+        default: "17"
+      java-distribution:
+        description: "JDK distribution for actions/setup-java"
+        type: string
+        default: "temurin"
+      gradle-tasks:
+        description: "Space-separated Gradle tasks to run via ./gradlew"
+        type: string
+        default: "testDebugUnitTest assembleDebug"
+      working-directory:
+        description: "Directory containing gradlew"
+        type: string
+        default: "."
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test & Build (Gradle)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: ${{ inputs.java-distribution }}
+          java-version: ${{ inputs.java-version }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Run Gradle tasks
+        shell: bash
+        env:
+          TASKS: ${{ inputs.gradle-tasks }}
+        run: |
+          read -r -a task_args <<< "${TASKS}"
+          ./gradlew "${task_args[@]}" --no-daemon --stacktrace

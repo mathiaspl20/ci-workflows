@@ -11,6 +11,7 @@ Reusable GitHub Actions workflows and shared Renovate preset.
 | `.github/workflows/reusable-node-ext-release.yml` | `contents: write`, `id-token: write`, `attestations: write` | Strict SemVer (`vX.Y.Z[-prerelease][+build]`) release pipeline with `package.json` version check, SPDX SBOM (optional CycloneDX), `SHA256SUMS`, GitHub Release publishing, and conditional Sigstore attestations on public repositories. |
 | `.github/workflows/reusable-docker-ci.yml` | `contents: read`, `security-events: write` | Single-arch (`linux/amd64`) local Docker build and Trivy image scan without pushing to a registry. |
 | `.github/workflows/reusable-docker-release.yml` | `contents: write`, `packages: write`, `security-events: write`, `id-token: write`, `attestations: write` | Multi-arch (`linux/amd64,linux/arm64`) GHCR release pipeline with strict SemVer validation, BuildKit SBOM & provenance attestations, Trivy image scan, Syft SPDX SBOM (optional CycloneDX), `SHA256SUMS`, and GitHub Release publishing with immutable image digest. |
+| `.github/workflows/reusable-android-ci.yml` | `contents: read` | Read-only Android/Gradle CI (JDK setup, Gradle caching, unit tests & debug APK build). |
 
 ## Usage
 
@@ -19,6 +20,7 @@ Caller templates live in [`examples/`](./examples):
 - `examples/security-caller.yml` — standalone security baseline
 - `examples/node-ext-ci.yml` / `examples/node-ext-release.yml` — Node.js apps & browser extensions
 - `examples/docker-ci.yml` / `examples/docker-release.yml` — containerized apps (GHCR)
+- `examples/android-ci.yml` — Android / Gradle apps
 - `examples/renovate.json` — minimal Renovate config extending `default.json`
 
 ## Design Notes
