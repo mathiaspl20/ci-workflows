@@ -48,9 +48,13 @@ on:
         type: boolean
         default: true
       generate-sbom:
-        description: "Generate SPDX and CycloneDX SBOMs on release"
+        description: "Generate SPDX SBOM on release"
         type: boolean
         default: true
+      include-cyclonedx:
+        description: "Also generate a CycloneDX SBOM in addition to SPDX"
+        type: boolean
+        default: false
       release-title-prefix:
         description: "Optional prefix for release title (defaults to repo name)"
         type: string
@@ -175,8 +179,8 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
 
-      - name: Generate CycloneDX SBOM
-        if: inputs.generate-sbom
+      - name: Generate CycloneDX SBOM (optional)
+        if: inputs.generate-sbom && inputs.include-cyclonedx
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .

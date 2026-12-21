@@ -54,9 +54,13 @@ on:
         type: boolean
         default: true
       create-release:
-        description: "Create/update GitHub Release with SBOMs, SHA256SUMS, and image digest (requires tag push)"
+        description: "Create/update GitHub Release with SPDX SBOM, SHA256SUMS, and image digest (requires tag push)"
         type: boolean
         default: true
+      include-cyclonedx:
+        description: "Also generate a CycloneDX SBOM in addition to SPDX"
+        type: boolean
+        default: false
       release-title-prefix:
         description: "Optional prefix for release title (defaults to repo name)"
         type: string
@@ -237,8 +241,8 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
 
-      - name: Generate CycloneDX SBOM from pushed image
-        if: inputs.create-release && steps.info.outputs.is_tag == 'true'
+      - name: Generate CycloneDX SBOM from pushed image (optional)
+        if: inputs.create-release && inputs.include-cyclonedx && steps.info.outputs.is_tag == 'true'
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.info.outputs.image }}@${{ steps.build.outputs.digest }}

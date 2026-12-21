@@ -15,9 +15,9 @@ Designed for **GitHub Free tier** where repositories start **private** and may b
 |---|---|---|
 | `.github/workflows/reusable-security.yml` | `contents: read`, `security-events: write`, `actions: read` | Gitleaks secret scan + Trivy FS scan (job summary + conditional SARIF) + conditional CodeQL. |
 | `.github/workflows/reusable-node-ext-ci.yml` | `contents: read` | Node/extension PR & push verification (`npm ci`, `npm audit`, checks, package, optional forbidden-API guard). |
-| `.github/workflows/reusable-node-ext-release.yml` | `contents: write`, `id-token: write`, `attestations: write` | SemVer tag release (`v*.*.*`), tag-vs-`package.json` check, SPDX + CycloneDX SBOMs, uniform `SHA256SUMS`, GitHub Release, and conditional Sigstore attestations. |
+| `.github/workflows/reusable-node-ext-release.yml` | `contents: write`, `id-token: write`, `attestations: write` | SemVer tag release (`v*.*.*`), tag-vs-`package.json` check, SPDX SBOM (optional CycloneDX), uniform `SHA256SUMS`, GitHub Release, and conditional Sigstore attestations. |
 | `.github/workflows/reusable-docker-ci.yml` | `contents: read`, `security-events: write` | Single-arch (`linux/amd64`) local build + Trivy image scan (no registry push, saves private minutes). |
-| `.github/workflows/reusable-docker-release.yml` | `contents: write`, `packages: write`, `security-events: write`, `id-token: write`, `attestations: write` | Multi-arch (`amd64` + `arm64`) GHCR push with BuildKit `sbom: true` + `provenance: mode=max`, SemVer + `sha-<short>` tags, Trivy image scan, Syft SPDX + CycloneDX SBOMs, `SHA256SUMS`, and GitHub Release with immutable digest. |
+| `.github/workflows/reusable-docker-release.yml` | `contents: write`, `packages: write`, `security-events: write`, `id-token: write`, `attestations: write` | Multi-arch (`amd64` + `arm64`) GHCR push with BuildKit `sbom: true` + `provenance: mode=max`, SemVer + `sha-<short>` tags, Trivy image scan, Syft SPDX SBOM (optional CycloneDX), `SHA256SUMS`, and GitHub Release with immutable digest. |
 
 ---
 
