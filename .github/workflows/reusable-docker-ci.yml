@@ -97,6 +97,9 @@ jobs:
         if: always()
         shell: bash
         run: |
+          if [ -s trivy-image.txt ]; then
+            cat trivy-image.txt
+          fi
           {
             echo "### Trivy Container Image Scan (${{ inputs.scan-severity }})"
             echo ""
