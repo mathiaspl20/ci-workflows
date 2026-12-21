@@ -55,12 +55,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
@@ -105,9 +105,11 @@ jobs:
           rm -rf "${STAGE_DIR}"
           mkdir -p "${STAGE_DIR}"
 
+          read -r -a patterns <<< "${ARTIFACT_GLOBS}"
           shopt -s nullglob
           copied=0
-          for pattern in ${ARTIFACT_GLOBS}; do
+          for pattern in "${patterns[@]}"; do
+            # shellcheck disable=SC2086,SC2231
             for f in "${ARTIFACT_DIR}"/${pattern}; do
               if [ -f "${f}" ]; then
                 cp "${f}" "${STAGE_DIR}/"
@@ -131,7 +133,7 @@ jobs:
 
       - name: Upload CI artifacts
         if: inputs.upload-ci-artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ github.event.repository.name }}-packages
           path: ${{ steps.stage.outputs.stage_dir }}/*
