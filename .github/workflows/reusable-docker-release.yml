@@ -99,21 +99,27 @@ jobs:
             image="${base}"
             asset_prefix="${GITHUB_REPOSITORY##*/}"
           fi
-          echo "image=${image}" >> "${GITHUB_OUTPUT}"
-          echo "asset_prefix=${asset_prefix}" >> "${GITHUB_OUTPUT}"
-
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
-            echo "version=${version}" >> "${GITHUB_OUTPUT}"
-            echo "is_tag=true" >> "${GITHUB_OUTPUT}"
             case "${version}" in
-              *-*) echo "prerelease=true" >> "${GITHUB_OUTPUT}" ;;
-              *)   echo "prerelease=false" >> "${GITHUB_OUTPUT}" ;;
+              *-*) prerelease="true" ;;
+              *)   prerelease="false" ;;
             esac
+            {
+              echo "image=${image}"
+              echo "asset_prefix=${asset_prefix}"
+              echo "version=${version}"
+              echo "is_tag=true"
+              echo "prerelease=${prerelease}"
+            } >> "${GITHUB_OUTPUT}"
           else
-            echo "version=sha-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
-            echo "is_tag=false" >> "${GITHUB_OUTPUT}"
-            echo "prerelease=false" >> "${GITHUB_OUTPUT}"
+            {
+              echo "image=${image}"
+              echo "asset_prefix=${asset_prefix}"
+              echo "version=sha-${GITHUB_SHA::7}"
+              echo "is_tag=false"
+              echo "prerelease=false"
+            } >> "${GITHUB_OUTPUT}"
           fi
 
       - name: Set up QEMU (arm64 builds)
