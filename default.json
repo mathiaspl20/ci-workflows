@@ -94,6 +94,32 @@
       "groupName": "node major runtime upgrade"
     },
     {
+      "description": "Keep Vite and @vitejs/plugin-react major upgrades together to avoid peer-dependency conflicts",
+      "matchPackageNames": [
+        "vite",
+        "@vitejs/plugin-react"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "vite and react plugin major upgrade"
+    },
+    {
+      "description": "Keep Android Gradle Plugin, Gradle wrapper, Kotlin plugin, and Compose BOM aligned in one PR",
+      "matchPackageNames": [
+        "gradle",
+        "com.android.application",
+        "com.android.library",
+        "/^org\\.jetbrains\\.kotlin\\./",
+        "androidx.compose:compose-bom"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "groupName": "android gradle toolchain"
+    },
+    {
       "description": "Wait 3 days before opening non-security PRs for brand-new npm releases (supply-chain cooldown)",
       "matchDatasources": [
         "npm"
