@@ -106,12 +106,13 @@
       "groupName": "vite and react plugin major upgrade"
     },
     {
-      "description": "Keep Android Gradle Plugin, Gradle wrapper, Kotlin plugin, and Compose BOM aligned in one PR",
+      "description": "Keep Android Gradle Plugin, Gradle wrapper, Kotlin/KSP plugins, and Compose BOM aligned in one PR",
       "matchPackageNames": [
         "gradle",
         "com.android.application",
         "com.android.library",
         "/^org\\.jetbrains\\.kotlin\\./",
+        "com.google.devtools.ksp",
         "androidx.compose:compose-bom"
       ],
       "matchUpdateTypes": [
