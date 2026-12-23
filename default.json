@@ -55,6 +55,7 @@
       "matchManagers": [
         "pep621",
         "pip_requirements",
+        "poetry",
         "gomod",
         "cargo",
         "gradle"
